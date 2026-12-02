@@ -83,12 +83,17 @@ Promise.all([
 });
 
 function renderVideos() {
-  const items = recordings.filter(item => isVideo(item.audio));
+  const recentVideos = [
+    { id: 'vayetze', title: 'Vayetze', duration: 573.46, audio: 'vayetze.mp4' },
+    { id: 'vayshlach', title: 'Vayshlach', duration: 414.17, audio: 'vayshlach.mp4' }
+  ];
+  const items = [...recentVideos, ...recordings.filter(item => isVideo(item.audio))];
   document.querySelector('#videoCount').textContent = items.length;
   document.querySelector('#videoGallery').innerHTML = items.map((item, index) => {
     const key = item.id.replace(/^likely-/, '');
+    const poster = recentVideos.includes(item) ? '' : ` poster="images/video-posters/${escapeHtml(key)}.jpg"`;
     const title = 'Video ' + (index + 1) + ' · ' + item.title.replace(/\.[^.]+$/, '');
-    return `<article class="video-card" id="${escapeHtml(item.id)}"><h3>${escapeHtml(title)}</h3><p class="meta">${formatDuration(item.duration)}</p><video controls playsinline preload="none" poster="images/video-posters/${escapeHtml(key)}.jpg" aria-label="${escapeHtml(title)}"><source src="${escapeHtml(item.audio)}" type="video/mp4"></video><button class="watch-video" type="button">▶ Watch video</button><p class="video-status" aria-live="polite"></p><p class="resource-links"><a href="${escapeHtml(item.audio)}" target="_blank" rel="noopener">Open video separately ↗</a>${item.transcript ? `<a href="${escapeHtml(item.transcript)}" target="_blank" rel="noopener">Read transcript →</a>` : ''}${item.summaryUrl ? `<a href="${escapeHtml(item.summaryUrl)}" target="_blank" rel="noopener">Read summary →</a>` : ''}</p></article>`;
+    return `<article class="video-card" id="${escapeHtml(item.id)}"><h3>${escapeHtml(title)}</h3><p class="meta">${formatDuration(item.duration)}</p><video controls playsinline preload="none"${poster} aria-label="${escapeHtml(title)}"><source src="${escapeHtml(item.audio)}" type="video/mp4"></video><button class="watch-video" type="button">▶ Watch video</button><p class="video-status" aria-live="polite"></p><p class="resource-links"><a href="${escapeHtml(item.audio)}" target="_blank" rel="noopener">Open video separately ↗</a>${item.transcript ? `<a href="${escapeHtml(item.transcript)}" target="_blank" rel="noopener">Read transcript →</a>` : ''}${item.summaryUrl ? `<a href="${escapeHtml(item.summaryUrl)}" target="_blank" rel="noopener">Read summary →</a>` : ''}</p></article>`;
   }).join('');
   document.querySelectorAll('.video-card').forEach(card => {
     const video = card.querySelector('video');
@@ -104,3 +109,4 @@ function renderVideos() {
     video.addEventListener('error', () => { status.textContent = 'Unable to load the video. Please try “Open video separately” below.'; });
   });
 }
+
