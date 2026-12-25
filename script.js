@@ -95,7 +95,7 @@ function renderVideos() {
     const title = 'Video ' + (index + 1) + ' · ' + item.title.replace(/\.[^.]+$/, '');
     return `<article class="video-card" id="${escapeHtml(item.id)}"><h3>${escapeHtml(title)}</h3><p class="meta">${formatDuration(item.duration)}</p><video controls playsinline preload="none"${poster} aria-label="${escapeHtml(title)}"><source src="${escapeHtml(item.audio)}" type="video/mp4"></video><button class="watch-video" type="button">▶ Watch video</button><p class="video-status" aria-live="polite"></p><p class="resource-links"><a href="${escapeHtml(item.audio)}" target="_blank" rel="noopener">Open video separately ↗</a>${item.transcript ? `<a href="${escapeHtml(item.transcript)}" target="_blank" rel="noopener">Read transcript →</a>` : ''}${item.summaryUrl ? `<a href="${escapeHtml(item.summaryUrl)}" target="_blank" rel="noopener">Read summary →</a>` : ''}</p></article>`;
   }).join('');
-  document.querySelectorAll('.video-card').forEach(card => {
+  document.querySelectorAll('#videoGallery .video-card').forEach(card => {
     const video = card.querySelector('video');
     const button = card.querySelector('.watch-video');
     const status = card.querySelector('.video-status');
