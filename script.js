@@ -2,111 +2,46 @@ const list = document.querySelector('#recordings');
 const search = document.querySelector('#search');
 const count = document.querySelector('#visibleCount');
 const empty = document.querySelector('#emptyState');
-let activeYear = 'all';
-let recordings = [];
-
-const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
-const formatDuration = seconds => `${Math.max(1, Math.round((Number(seconds) || 0) / 60))} min`;
-const getYear = value => String(value ?? '').match(/\b(?:19|20)\d{2}\b/)?.[0] || 'Undated';
-const isVideo = url => /\.(?:mp4|mov|mkv|avi|wmv|webm|m4v|mpg|mpeg|vob|mts|m2ts)(?:\?|$)/i.test(url || '');
-
-function normalizeLikely(item) {
-  return {
-    id: `likely-${item.id}`,
-    date: getYear(item.path),
-    time: '',
-    duration: Number(item.duration_seconds) || 0,
-    title: item.filename,
-    summary: 'Machine transcript and summary; attribution requires human review.',
-    topics: [],
-    audio: item.media.replace(/\.wma$/i, '.mp3'),
-    transcript: item.transcript ? `g-raid4-likely/${item.transcript}` : null,
-    summaryUrl: item.summary ? `g-raid4-likely/${item.summary}` : null,
-    speakerNote: '? Likely Rabbi Montrose from filename or folder context — not human verified.',
-    unverified: true
-  };
+let activeYear='all', activeSubject='all', recordings=[];
+const classTypes={P:'Parsha / Weekly Sedra',G:'Gemara / Talmud',Y:'Mussar — Mesillat Yesharim',M:'Mussar — Other',H:'Halacha',T:'Hashkafa / Jewish Thought',R:'Other / Review'};
+const escapeHtml=value=>String(value??'').replace(/[&<>'"]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
+const formatDuration=seconds=>Math.max(1,Math.round((Number(seconds)||0)/60))+' min';
+const getYear=value=>String(value??'').match(/\b(?:19|20)\d{2}\b/)?.[0]||'Undated';
+const isVideo=url=>/\.(?:mp4|mov|mkv|avi|wmv|webm|m4v|mpg|mpeg|vob|mts|m2ts)(?:\?|$)/i.test(url||'');
+const subjectContainer=document.createElement('div');
+subjectContainer.className='subject-controls';
+subjectContainer.innerHTML='<label for="subject" class="search-label">Class type / subject</label><select id="subject" aria-label="Filter audio recordings by class type"><option value="all">All class types</option>'+Object.values(classTypes).map(x=>'<option value="'+escapeHtml(x)+'">'+escapeHtml(x)+'</option>').join('')+'</select><p class="subject-help">Search descriptive or original titles. Titles and subjects are based on machine transcripts or source labels; uncertain topics require review.</p>';
+document.querySelector('#archive .controls').append(subjectContainer);
+const subjectStyle=document.createElement('style');
+subjectStyle.textContent='.subject-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.7rem 1rem;grid-column:1/-1;padding:.8rem 0 0;border-top:1px solid var(--line)}.subject-controls select{min-width:min(100%,19rem);max-width:100%;border:1px solid var(--sage);border-radius:.3rem;background:var(--cream);color:var(--ink);padding:.6rem .8rem;font:600 .9rem/1.4 system-ui,sans-serif}.subject-controls select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.subject-help{color:var(--sage);font:.78rem/1.4 system-ui,sans-serif;margin:.2rem 0}.subject-badge{display:inline-block;margin:0 0 .35rem;padding:.24rem .4rem;border:1px solid var(--line);background:rgba(72,100,86,.09);color:var(--sage);font:700 .69rem/1.25 system-ui,sans-serif;border-radius:.2rem}.original-label{font:.73rem/1.45 system-ui,sans-serif;color:var(--sage);margin:.45rem 0 0;overflow-wrap:anywhere}@media(max-width:760px){.subject-controls{align-items:flex-start;flex-direction:column}.subject-controls select{width:100%}}';
+document.head.append(subjectStyle);
+search.placeholder='Try Vayera, Gittin, Megillah, or a date';
+const subject=document.querySelector('#subject');
+function normalizeLikely(item){return {id:'likely-'+item.id,date:getYear(item.path),time:'',duration:Number(item.duration_seconds)||0,title:item.filename,filename:item.filename,summary:'Machine transcript and summary; attribution requires human review.',topics:[],audio:item.media.replace(/\.wma$/i,'.mp3'),transcript:item.transcript?'g-raid4-likely/'+item.transcript:null,summaryUrl:item.summary?'g-raid4-likely/'+item.summary:null,speakerNote:'? Likely Rabbi Montrose from filename or folder context — not human verified.',unverified:true};}
+function withSubject(item,subjects){const details=subjects[item.id];return {...item,originalTitle:item.title,title:details?.title||item.title,category:details?.category||classTypes.R,titleEvidence:details?.evidence||'Original source title; detailed topic requires review'};}
+function subjectBadge(item){return '<span class="subject-badge">'+escapeHtml(item.category||classTypes.P)+'</span>';}
+function originalInfo(item){return item.originalTitle&&item.originalTitle!==item.title?'<p class="original-label"><strong>Original title / file:</strong> '+escapeHtml(item.originalTitle)+'</p>':'';}
+function uncertainty(item){return item.unverified?' <span class="question" title="Likely attribution; not verified" aria-label="Likely attribution, not verified">?</span>':'';}
+function updateSubjectCounts(){const audio=recordings.filter(item=>!isVideo(item.audio));for(const option of subject.options){const n=audio.filter(item=>option.value==='all'||item.category===option.value).length;option.textContent=(option.value==='all'?'All class types':option.value)+' ('+n+')';}}
+function player(item){const title=escapeHtml(item.title),source=escapeHtml(item.audio),tag=isVideo(item.audio)?'video':'audio';return '<'+tag+' controls preload="none" aria-label="Play '+title+'"><source src="'+source+'">Your browser does not support '+tag+' playback.</'+tag+'>';}
+function render(){
+ const term=search.value.trim().toLowerCase();
+ const visible=recordings.filter(item=>{const haystack=[item.title,item.originalTitle,item.filename,item.category,item.summary,...(item.topics||[]),item.date,item.time,item.speakerNote].join(' ').toLowerCase();const yearMatch=activeYear==='all'||(activeYear==='likely'?item.unverified:item.date.startsWith(activeYear));const subjectMatch=activeSubject==='all'||item.category===activeSubject;return !isVideo(item.audio)&&yearMatch&&subjectMatch&&(!term||haystack.includes(term));});
+ list.innerHTML=visible.map((item,i)=>'<article class="recording'+(item.unverified?' unverified':'')+'" id="'+escapeHtml(item.id)+'"><span class="index">'+String(i+1).padStart(2,'0')+'</span><div>'+subjectBadge(item)+'<h3>'+escapeHtml(item.title)+uncertainty(item)+'</h3><p class="meta">'+(item.date&&item.date!=='Undated'?escapeHtml(item.date)+' · ':'Undated · ')+(item.time?escapeHtml(item.time)+' · ':'')+formatDuration(item.duration)+'</p>'+originalInfo(item)+'</div>'+player(item)+'<div class="lecture-notes"><p>'+escapeHtml(item.summary)+'</p>'+(item.topics?.length?'<p class="topics"><strong>Topics:</strong> '+item.topics.map(escapeHtml).join(' · ')+'</p>':'')+'<p class="resource-links">'+(item.transcript?'<a class="transcript-link" href="'+escapeHtml(item.transcript)+'" target="_blank" rel="noopener">Read transcript →</a>':'')+(item.summaryUrl?' <a class="transcript-link" href="'+escapeHtml(item.summaryUrl)+'" target="_blank" rel="noopener">Read summary →</a>':'')+'</p><p class="attribution">'+escapeHtml(item.speakerNote||'')+(item.titleEvidence?'<br>Title basis: '+escapeHtml(item.titleEvidence):'')+'</p></div></article>').join('');
+ count.textContent=visible.length;empty.hidden=visible.length!==0;
 }
-
-function player(item) {
-  const title = escapeHtml(item.title);
-  const source = escapeHtml(item.audio);
-  if (isVideo(item.audio)) {
-    return `<video controls preload="none" aria-label="Play ${title}"><source src="${source}">Your browser does not support video playback.</video>`;
-  }
-  return `<audio controls preload="none" aria-label="Play ${title}"><source src="${source}">Your browser does not support audio playback.</audio>`;
-}
-
-function render() {
-  const term = search.value.trim().toLowerCase();
-  const visible = recordings.filter(item => {
-    const haystack = [item.title, item.summary, ...(item.topics || []), item.date, item.time, item.speakerNote].join(' ').toLowerCase();
-    const yearMatch = activeYear === 'all' || (activeYear === 'likely' ? item.unverified : item.date.startsWith(activeYear));
-    return !isVideo(item.audio) && yearMatch && (!term || haystack.includes(term));
-  });
-  list.innerHTML = visible.map((item, i) => `<article class="recording${item.unverified ? ' unverified' : ''}" id="${escapeHtml(item.id)}">
-    <span class="index">${String(i + 1).padStart(2, '0')}</span>
-    <div><h3>${escapeHtml(item.title)}${item.unverified ? ' <span class="question" title="Likely attribution; not verified">?</span>' : ''}</h3><p class="meta">${item.time ? `Recorded ${escapeHtml(item.time)} · ` : ''}${formatDuration(item.duration)}</p></div>
-    ${player(item)}
-    <div class="lecture-notes">
-      <p>${escapeHtml(item.summary)}</p>
-      ${item.topics?.length ? `<p class="topics"><strong>Topics:</strong> ${item.topics.map(escapeHtml).join(' · ')}</p>` : ''}
-      <p class="resource-links">${item.transcript ? `<a class="transcript-link" href="${escapeHtml(item.transcript)}" target="_blank" rel="noopener">Read transcript →</a>` : ''}${item.summaryUrl ? ` <a class="transcript-link" href="${escapeHtml(item.summaryUrl)}" target="_blank" rel="noopener">Read summary →</a>` : ''}</p>
-      <p class="attribution">${escapeHtml(item.speakerNote || '')}</p>
-    </div>
-  </article>`).join('');
-  count.textContent = visible.length;
-  empty.hidden = visible.length !== 0;
-}
-
-search.addEventListener('input', render);
-document.querySelectorAll('[data-year]').forEach(button => button.addEventListener('click', () => {
-  document.querySelector('.filters .active')?.classList.remove('active');
-  button.classList.add('active');
-  activeYear = button.dataset.year;
-  render();
-}));
-document.addEventListener('play', event => {
-  if (!['AUDIO', 'VIDEO'].includes(event.target.tagName)) return;
-  document.querySelectorAll('audio, video').forEach(media => { if (media !== event.target) media.pause(); });
-}, true);
-
+search.addEventListener('input',render);
+subject.addEventListener('change',()=>{activeSubject=subject.value;render();});
+document.querySelectorAll('[data-year]').forEach(button=>button.addEventListener('click',()=>{document.querySelector('.filters .active')?.classList.remove('active');button.classList.add('active');activeYear=button.dataset.year;render();}));
+document.addEventListener('play',event=>{if(!['AUDIO','VIDEO'].includes(event.target.tagName))return;document.querySelectorAll('audio, video').forEach(media=>{if(media!==event.target)media.pause();});},true);
 Promise.all([
-  fetch('data/recordings.json?v=20261116uploads').then(response => { if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.json(); }),
-  fetch('g-raid4-likely/catalog.json?v=20261116wav').then(response => { if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.json(); })
-]).then(([curated, likely]) => {
-  recordings = [...curated.map(item => ({...item, unverified: false})), ...likely.map(normalizeLikely)];
-  renderVideos();
-  render();
-}).catch(error => {
-  empty.hidden = false;
-  empty.textContent = `The archive index could not be loaded (${error.message}).`;
-});
-
-function renderVideos() {
-  const recentVideos = [
-    { id: 'vayetze', title: 'Vayetze', duration: 573.46, audio: 'vayetze.mp4' },
-    { id: 'vayshlach', title: 'Vayshlach', duration: 414.17, audio: 'vayshlach.mp4' }
-  ];
-  const items = [...recentVideos, ...recordings.filter(item => isVideo(item.audio))];
-  document.querySelector('#videoCount').textContent = items.length;
-  document.querySelector('#videoGallery').innerHTML = items.map((item, index) => {
-    const key = item.id.replace(/^likely-/, '');
-    const poster = recentVideos.includes(item) ? '' : ` poster="images/video-posters/${escapeHtml(key)}.jpg"`;
-    const title = 'Video ' + (index + 1) + ' · ' + item.title.replace(/\.[^.]+$/, '');
-    return `<article class="video-card" id="${escapeHtml(item.id)}"><h3>${escapeHtml(title)}</h3><p class="meta">${formatDuration(item.duration)}</p><video controls playsinline preload="none"${poster} aria-label="${escapeHtml(title)}"><source src="${escapeHtml(item.audio)}" type="video/mp4"></video><button class="watch-video" type="button">▶ Watch video</button><p class="video-status" aria-live="polite"></p><p class="resource-links"><a href="${escapeHtml(item.audio)}" target="_blank" rel="noopener">Open video separately ↗</a>${item.transcript ? `<a href="${escapeHtml(item.transcript)}" target="_blank" rel="noopener">Read transcript →</a>` : ''}${item.summaryUrl ? `<a href="${escapeHtml(item.summaryUrl)}" target="_blank" rel="noopener">Read summary →</a>` : ''}</p></article>`;
-  }).join('');
-  document.querySelectorAll('#videoGallery .video-card').forEach(card => {
-    const video = card.querySelector('video');
-    const button = card.querySelector('.watch-video');
-    const status = card.querySelector('.video-status');
-    button.addEventListener('click', () => {
-      status.textContent = 'Loading video…';
-      video.play().catch(() => { status.textContent = 'Unable to start here. Try the player’s Play control or open the video separately.'; });
-    });
-    video.addEventListener('waiting', () => { status.textContent = 'Loading video…'; });
-    video.addEventListener('playing', () => { status.textContent = ''; button.hidden = true; });
-    video.addEventListener('pause', () => { button.hidden = false; button.textContent = '▶ Continue watching'; });
-    video.addEventListener('error', () => { status.textContent = 'Unable to load the video. Please try “Open video separately” below.'; });
-  });
+ fetch('data/recordings.json?v=20261116uploads').then(response=>{if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}),
+ fetch('g-raid4-likely/catalog.json?v=20261116wav').then(response=>{if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}),
+ fetch('data/subject-index.txt?v=20261229subjects').then(response=>response.ok?response.text():'').then(raw=>Object.fromEntries(raw.trim().split(/\r?\n/).filter(Boolean).map(row=>{const [key,code,title]=row.split('|');return [key.replace(/^~/,'likely-'),{title,category:classTypes[code]||classTypes.R,evidence:/review|not identified|not yet identified|source topic/i.test(title)?'Detailed topic requires review':'Transcript or original named source title'}];}))).catch(()=>({}))
+]).then(([curated,likely,subjects])=>{recordings=[...curated.map(item=>({...item,unverified:false})),...likely.map(normalizeLikely)].map(item=>withSubject(item,subjects));updateSubjectCounts();renderVideos();render();}).catch(error=>{empty.hidden=false;empty.textContent='The archive index could not be loaded ('+error.message+').';});
+function renderVideos(){
+ const recentVideos=[{id:'vayetze',title:'Vayetze',duration:573.46,audio:'vayetze.mp4'},{id:'vayshlach',title:'Vayshlach',duration:414.17,audio:'vayshlach.mp4'}];
+ const items=[...recentVideos,...recordings.filter(item=>isVideo(item.audio))];document.querySelector('#videoCount').textContent=items.length;
+ document.querySelector('#videoGallery').innerHTML=items.map((item,index)=>{const key=item.id.replace(/^likely-/,''),poster=recentVideos.includes(item)?'':' poster="images/video-posters/'+escapeHtml(key)+'.jpg"',title='Video '+(index+1)+' · '+item.title;return '<article class="video-card" id="'+escapeHtml(item.id)+'">'+subjectBadge(item)+'<h3>'+escapeHtml(title)+uncertainty(item)+'</h3><p class="meta">'+(item.date&&item.date!=='Undated'?escapeHtml(item.date)+' · ':'')+formatDuration(item.duration)+'</p>'+originalInfo(item)+'<video controls playsinline preload="none"'+poster+' aria-label="'+escapeHtml(title)+'"><source src="'+escapeHtml(item.audio)+'" type="video/mp4"></video><button class="watch-video" type="button">▶ Watch video</button><p class="video-status" aria-live="polite"></p><p class="resource-links"><a href="'+escapeHtml(item.audio)+'" target="_blank" rel="noopener">Open video separately ↗</a>'+(item.transcript?'<a href="'+escapeHtml(item.transcript)+'" target="_blank" rel="noopener">Read transcript →</a>':'')+(item.summaryUrl?'<a href="'+escapeHtml(item.summaryUrl)+'" target="_blank" rel="noopener">Read summary →</a>':'')+'</p></article>';}).join('');
+ document.querySelectorAll('#videoGallery .video-card').forEach(card=>{const video=card.querySelector('video'),button=card.querySelector('.watch-video'),status=card.querySelector('.video-status');button.addEventListener('click',()=>{status.textContent='Loading video…';video.play().catch(()=>{status.textContent='Unable to start here. Try the player’s Play control or open the video separately.';});});video.addEventListener('waiting',()=>{status.textContent='Loading video…';});video.addEventListener('playing',()=>{status.textContent='';button.hidden=true;});video.addEventListener('pause',()=>{button.hidden=false;button.textContent='▶ Continue watching';});video.addEventListener('error',()=>{status.textContent='Unable to load the video. Please try “Open video separately” below.';});});
 }
-
